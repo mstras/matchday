@@ -7,7 +7,7 @@ Matches today's games to the channels in your own IPTV playlist, and plays them 
     cp .env.example .env        # fill in API_TOKEN and your playlist or Xtream login
     docker compose up -d --build
 
-Or deploy it as a Git stack in Dockhand: compose path `docker-compose.yml`, turn on **Build images on deploy**, and enter the settings from `.env.example` as the stack's environment variables (mark the token and logins as secret).
+Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the token and logins as secret). Every deploy builds the latest `main` from GitHub.
 
 Open `http://<server>:8780` and enter the token. Mark matches Right or Wrong, or search for the correct channel.
 

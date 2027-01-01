@@ -1,0 +1,33 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t matchday-server .
+      - name: Start it and wait for it to answer
+        run: |
+          docker run -d --init --name m -p 8780:8780 -v matchday-data:/data \
+            -e API_TOKEN=0123456789abcdef -e M3U_URLS=http://127.0.0.1:1/none.m3u matchday-server
+          for i in $(seq 20); do curl -fsS localhost:8780/api/health && ok=1 && break; sleep 1; done
+          docker exec m ffmpeg -version | head -1
+          docker exec m sh -c 'touch /data/x && rm /data/x'
+          sleep 15
+          curl -fsS -H 'Authorization: Bearer 0123456789abcdef' localhost:8780/api/status
+          docker logs m
+          test "$ok" = 1

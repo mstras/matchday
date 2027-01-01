@@ -1,6 +1,8 @@
 services:
   matchday:
-    build: .
+    # Builds from GitHub, so this file works on its own (for example pasted into Dockhand).
+    build: https://github.com/mstras/matchday.git#main
+    pull_policy: build
     image: matchday-server
     container_name: matchday
     restart: unless-stopped
