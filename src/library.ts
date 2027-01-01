@@ -5,7 +5,7 @@ import { get, getText } from './net.ts';
 import { makeIds, parseM3u } from './m3u.ts';
 import { loadXtream } from './xtream.ts';
 import { emptyGuide, parseXmltv, type Guide } from './xmltv.ts';
-import { fetchLeague } from './espn.ts';
+import { fetchLeague, LEAGUES, TEAM_SPORTS } from './espn.ts';
 import { matchAll } from './matcher.ts';
 import { normalize } from './text.ts';
 
@@ -93,7 +93,9 @@ export class Library {
     const due = this.config.leagues.filter((l) => {
       const age = now - (this.leagueChecked.get(l) ?? 0);
       const active = (this.leagueGames.get(l) ?? []).some((g) => g.state === 'live' || (g.state === 'upcoming' && Math.abs(g.start - now) < 3 * HOUR && g.start < now + 10 * MIN));
-      return force || active || age > 30 * MIN || (!this.status.get(`Scores: ${l}`)?.ok && age > 5 * MIN);
+      // Golf and tennis replies run to megabytes, so those are checked less often.
+      const pace = TEAM_SPORTS.has(LEAGUES[l]!.path.split('/')[0]!) ? 0 : 110_000;
+      return force || (active && age > pace) || age > 30 * MIN || (!this.status.get(`Scores: ${l}`)?.ok && age > 5 * MIN);
     });
     if (!due.length) return;
     await Promise.all(due.map((l) => this.track(`Scores: ${l}`, async () => {

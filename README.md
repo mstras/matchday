@@ -16,6 +16,7 @@ Use HTTPS when you reach it from outside your home. All video passes through thi
 
 - Scores come from ESPN's public but undocumented feed, which could change without notice.
 - Team names are matched in English only.
-- No sports without two teams yet (F1, golf, UFC, tennis).
+- ESPN gives no broadcast times for golf or tennis days, so those rely on your TV guide for when a channel is showing them.
+- Single tennis matches appear only when a channel or guide names both players.
 
 `docs/API.md` is the contract for the apps. Tests: `npm ci && npm test` (needs ffmpeg).

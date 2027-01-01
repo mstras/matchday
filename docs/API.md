@@ -22,20 +22,39 @@ Base URL is the user's server. Send `Authorization: Bearer <API_TOKEN>` on every
 
 ## Game
 
-    { "id": "nfl-401", "league": "nfl", "leagueName": "NFL", "sport": "football",
-      "name": "Las Vegas Raiders at Kansas City Chiefs", "start": "2026-12-31T20:25:00.000Z",
+Two kinds share one shape. `kind: "match"` has two sides. `kind: "event"` has none: an F1 session, a UFC card, or one day of a golf or tennis tournament.
+
+    { "id": "nfl-401", "kind": "match|event", "league": "nfl", "leagueName": "NFL", "sport": "football",
+      "title": "Las Vegas Raiders at Kansas City Chiefs", "subtitle": "",
+      "start": "2026-12-31T20:25:00.000Z", "end": "2027-01-01T00:25:00.000Z", "allDay": false,
       "state": "upcoming|live|final|postponed", "detail": "Q3 4:12",
-      "home": Team, "away": Team, "broadcasts": ["CBS"], "favorite": false,
+      "home": Team|null, "away": Team|null, "bouts": [["Fighter A", "Fighter B"]],
+      "broadcasts": ["CBS"], "favorite": false,
       "channels": [{ "id", "name", "group", "logo", "quality": "4K|FHD|HD|SD|null",
-                     "confidence": "pinned|confirmed|likely|possible", "reasons": ["..."] }] }
+                     "confidence": "pinned|confirmed|likely|possible", "reasons": ["..."],
+                     "airs": { "start", "stop" } | null }] }
 
-Team: `{id, name, shortName, nickname, location, abbreviation, logo, score}`. `score` is a string, or null before the game.
+Team: `{id, name, shortName, nickname, location, abbreviation, logo, score}`. `score` is a string, or null before the game. For tennis matches a Team is a player, `logo` is a flag and `score` is sets won.
 
-Games arrive in display order: live, upcoming, final, postponed, with favorites first in each. `channels` is best first and can be empty.
+| Sport | `title` | `subtitle` |
+|---|---|---|
+| Team sports | Away at Home | empty |
+| `racing` | Grand Prix name | Practice 1, Qualifying, Sprint, Race... |
+| `mma` | UFC 324 | Headline fight. `bouts` lists the card. |
+| `golf` | Tournament | Round 1 ... Final Round |
+| `tennis` event | Tournament | Day 1 ... |
+| `tennis` match | Player vs Player | Tournament, round |
+
+- `end` is an estimate for everything except `allDay` items.
+- `allDay: true` (golf and tennis days) means the start time is unknown. Show "Today" or the weekday, never `start` as a time.
+- `airs` is the guide listing behind a match: when that channel shows it. Null when the match didn't come from the guide.
+- Individual tennis matches appear only when a channel has them.
+
+Games arrive in display order: live, upcoming, final, postponed, with favorites first in each. `channels` is best first and can be empty. Favorites hold Team ids, or `league:<id>` (such as `league:f1`) to follow a whole league.
 
 ## App rules
 
-- Play `channels[0]` on tap when it is `pinned`, `confirmed` or `likely`. If the best is only `possible`, show the list and ask.
+- Play `channels[0]` on tap when it is `pinned`, `confirmed` or `likely`. If the best is only `possible`, show the list and ask. If its `airs.start` is still ahead, show "On at 3:00 PM" and let the user choose instead of auto-playing.
 - `clientId`: a UUID the app creates once per device and keeps.
 - Playback URL = base URL + `hlsPath`. It needs no token. Treat it as private.
 - To change channel, call `POST /api/play` again. The server closes the old stream first. Don't call DELETE in between.

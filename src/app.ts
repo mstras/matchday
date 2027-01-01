@@ -37,11 +37,12 @@ export function buildApp(d: { token: string; library: Library; store: Store; pla
   app.setNotFoundHandler((_q, reply) => reply.code(404).send({ error: 'Not found' }));
 
   const game = (g: Game) => ({
-    ...g, start: iso(g.start), leagueName: LEAGUES[g.league]!.name,
-    favorite: store.favorites.includes(g.home.id) || store.favorites.includes(g.away.id),
+    id: g.id, kind: g.kind, league: g.league, sport: g.sport, title: g.title, subtitle: g.subtitle, start: iso(g.start), end: iso(g.end), allDay: g.allDay,
+    state: g.state, detail: g.detail, home: g.home, away: g.away, bouts: g.kind === 'event' ? g.bouts : [], broadcasts: g.broadcasts, leagueName: LEAGUES[g.league]!.name,
+    favorite: store.favorites.includes(`league:${g.league}`) || [g.home, g.away].some((t) => t && store.favorites.includes(t.id)),
     channels: (library.matches.get(g.id) ?? []).flatMap((m) => {
       const c = library.channel(m.channelId);
-      return c ? [{ id: c.id, name: c.name, group: c.group, logo: c.logo, quality: c.quality, confidence: m.confidence, reasons: m.reasons }] : [];
+      return c ? [{ id: c.id, name: c.name, group: c.group, logo: c.logo, quality: c.quality, confidence: m.confidence, reasons: m.reasons, airs: m.airs && { start: iso(m.airs.start), stop: iso(m.airs.stop) } }] : [];
     }),
   });
 
@@ -50,8 +51,8 @@ export function buildApp(d: { token: string; library: Library; store: Store; pla
     .type('text/html; charset=utf-8').send(page));
   app.get('/api/health', () => ({ ok: true, apiVersion: 1 }));
   app.get('/api/status', () => ({
-    channels: library.channels.length, games: library.games.length,
-    gamesWithChannels: library.games.filter((g) => library.matches.get(g.id)?.length).length,
+    channels: library.channels.length, games: library.games.filter((g) => !g.quiet).length,
+    gamesWithChannels: library.games.filter((g) => !g.quiet && library.matches.get(g.id)?.length).length,
     sources: [...library.status.values()].map((s) => ({ ...s, lastSuccess: s.lastSuccess && iso(s.lastSuccess) })), playing: player.active,
   }));
   app.get('/api/leagues', () => ({ leagues: Object.entries(LEAGUES).map(([id, l]) => ({ id, name: l.name, sport: l.path.split('/')[0] })) }));
@@ -63,9 +64,10 @@ export function buildApp(d: { token: string; library: Library; store: Store; pla
     const now = Date.now();
     const games = library.games
       .filter((g) => (!req.query.league || g.league === req.query.league)
-        && (g.state === 'live' || (g.start > now - 12 * HOUR && g.start < now + req.query.hours! * HOUR)))
+        && (!g.quiet || !!library.matches.get(g.id)?.length)
+        && (g.state === 'live' || (g.end > now - 8 * HOUR && g.start < now + req.query.hours! * HOUR)))
       .map(game)
-      .sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.favorite) - Number(a.favorite) || a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+      .sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.favorite) - Number(a.favorite) || Number(a.allDay) - Number(b.allDay) || a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
     return { generatedAt: iso(now), games };
   });
   app.get<{ Params: { id: string } }>('/api/games/:id', (req, reply) => {

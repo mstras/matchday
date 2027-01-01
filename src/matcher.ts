@@ -1,5 +1,6 @@
-import type { Channel, Confidence, Correction, Game, Match, Programme, Team } from './types.ts';
-import { LEAGUES } from './espn.ts';
+import type { Channel, Confidence, Correction, Game, Match, Programme, Team, TeamGame } from './types.ts';
+import { LEAGUES, TEAM_SPORTS } from './espn.ts';
+import { EventMatcher } from './events.ts';
 import { channelNetwork, networkById, networkByName } from './networks.ts';
 import { dateIn, normalize } from './text.ts';
 
@@ -13,10 +14,10 @@ const LONGER_BEFORE = new Set(['north', 'south', 'east', 'west', 'central', 'nor
 const NOT_LIVE = /\b(replay|re ?air|encore|(?:nfl|nba|mlb|nhl|espn|sports?) classics?|classic (?:game|match)(?:es|s)?|highlights?|rewind|condensed|pre ?game|post ?game|preview|recap|countdown|press conference|r)\b/;
 
 type Entry = { game: number; side: 'home' | 'away'; strength: number; place: boolean };
-type Hit = { game: Game; strength: number };
-export type TeamIndex = { games: Game[]; aliases: Map<string, Entry[]>; longest: number; abbreviations: Map<string, number[]> };
+type Hit = { game: TeamGame; strength: number };
+export type TeamIndex = { games: TeamGame[]; aliases: Map<string, Entry[]>; longest: number; abbreviations: Map<string, number[]> };
 
-export function indexTeams(games: Game[]): TeamIndex {
+export function indexTeams(games: TeamGame[]): TeamIndex {
   const aliases = new Map<string, Entry[]>();
   const abbreviations = new Map<string, number[]>();
   let longest = 1;
@@ -48,7 +49,7 @@ export function indexTeams(games: Game[]): TeamIndex {
 function leagueHints(text: string): Set<string> {
   const n = ` ${normalize(text)} `;
   const out = new Set<string>();
-  for (const [id, l] of Object.entries(LEAGUES)) if (l.hints.some((h) => n.includes(` ${h} `))) out.add(id);
+  for (const [id, l] of Object.entries(LEAGUES)) if ((id === 'tennis' || TEAM_SPORTS.has(l.path.split('/')[0]!)) && l.hints.some((h) => n.includes(` ${h} `))) out.add(id);
   if (/ (women|womens|ncaaw|wbb|ladies) /.test(n)) {
     if (!out.size || out.has('ncaam')) for (const [id, l] of Object.entries(LEAGUES)) if (l.women) out.add(id);
     out.delete('ncaam');
@@ -89,13 +90,13 @@ export function findGames(text: string, ix: TeamIndex): Hit[] {
   return hits.filter((h) => h.strength === best);
 }
 
-const pair = (g: Game) => [g.home.id, g.away.id].sort().join('|');
+const pair = (g: TeamGame) => [g.home.id, g.away.id].sort().join('|');
 
 /** From several dates of the same matchup, the one a stream name most likely means. */
 function pickDate(hits: Hit[], name: string, now: number): Hit[] {
   const date = dateIn(name, now);
   const byPair = new Map<string, Hit>();
-  const distance = (g: Game) => {
+  const distance = (g: TeamGame) => {
     if (date !== null) return Math.abs(g.start - date);
     if (g.state === 'live') return 0;
     if (g.state === 'final' || g.state === 'postponed') return Math.abs(now - g.start) + 48 * HOUR;
@@ -116,16 +117,18 @@ export type MatchInput = {
 
 export function matchAll(input: MatchInput): Map<string, Match[]> {
   const { channels, games, now, corrections = [] } = input;
-  const ix = indexTeams(games);
+  const ix = indexTeams(games.filter((g) => g.kind === 'match'));
+  const events = new EventMatcher(games, now);
   const out = new Map<string, Map<string, Match>>(games.map((g) => [g.id, new Map()]));
-  const put = (gameId: string, channelId: string, confidence: Confidence, reason: string) => {
+  const put = (gameId: string, channelId: string, confidence: Confidence, reason: string, airs: Match['airs'] = null) => {
     const m = out.get(gameId);
     if (!m) return;
     const old = m.get(channelId);
-    if (!old) m.set(channelId, { channelId, confidence, reasons: [reason] });
+    if (!old) m.set(channelId, { channelId, confidence, reasons: [reason], airs });
     else {
       if (RANK[confidence] < RANK[old.confidence]) old.confidence = confidence;
       if (!old.reasons.includes(reason)) old.reasons.push(reason);
+      if (airs && (!old.airs || (old.airs.stop <= now && airs.start > old.airs.start))) old.airs = airs;
     }
   };
   const networkFix = new Map<string, string | null>();
@@ -136,20 +139,22 @@ export function matchAll(input: MatchInput): Map<string, Match[]> {
     if (id) networkGames.set(id, [...(networkGames.get(id) ?? []), g]);
   }
 
-  const guideCache = new Map<Programme[], { game: Game; confidence: Confidence }[]>();
+  const guideCache = new Map<Programme[], { game: Game; confidence: Confidence; airs: Match['airs'] }[]>();
   const fromGuide = (programmes: Programme[]) => {
     let r = guideCache.get(programmes);
     if (r) return r;
     r = [];
     for (const p of programmes) {
       if (p.replay || NOT_LIVE.test(normalize(`${p.title} ${p.subtitle}`))) continue;
+      const airs = { start: p.start, stop: p.stop };
+      for (const h of events.fromProgramme(p)) r.push({ ...h, airs });
       const near = (h: Hit) => p.start >= h.game.start - HOUR && p.start <= h.game.start + 90 * MIN && p.stop > h.game.start;
       const titled = findGames(`${p.title} ${p.subtitle}`, ix).filter(near);
-      for (const h of titled) r.push({ game: h.game, confidence: titled.length > 1 ? 'possible' : h.strength > 1 ? 'confirmed' : 'likely' });
+      for (const h of titled) r.push({ game: h.game, confidence: titled.length > 1 ? 'possible' : h.strength > 1 ? 'confirmed' : 'likely', airs });
       if (!titled.length && p.desc) {
         // Descriptions mention other games too, so they never confirm on their own.
         const described = findGames(`${p.title} ${p.desc}`, ix).filter((h) => h.strength > 1 && near(h));
-        for (const h of described) r.push({ game: h.game, confidence: described.length > 1 ? 'possible' : 'likely' });
+        for (const h of described) r.push({ game: h.game, confidence: described.length > 1 ? 'possible' : 'likely', airs });
       }
     }
     guideCache.set(programmes, r);
@@ -157,26 +162,35 @@ export function matchAll(input: MatchInput): Map<string, Match[]> {
   };
 
   for (const c of channels) {
-    if (!NOT_LIVE.test(normalize(c.name))) {
+    const programmes = input.programmesFor(c);
+    const guide = fromGuide(programmes);
+    const live = !NOT_LIVE.test(normalize(c.name));
+    if (live) for (const h of events.fromName(c.name)) {
+      // A guide that covers this time without mentioning the event makes the name alone doubtful.
+      const silent = programmes.some((p) => p.start < h.game.end && p.stop > h.game.start) && !guide.some((x) => x.game.id === h.game.id);
+      put(h.game.id, c.id, silent && h.confidence !== 'confirmed' ? 'possible' : h.confidence, 'The channel name fits this event');
+    }
+    if (live) {
       let hits = pickDate(findGames(c.name, ix), c.name, now);
       if (hits.length > 1) {
         const hints = leagueHints(c.group);
         const narrowed = hits.filter((h) => hints.has(h.game.league));
         if (narrowed.length) hits = narrowed;
       }
-      for (const h of hits) put(h.game.id, c.id, hits.length > 1 ? 'possible' : h.strength > 1 ? 'confirmed' : 'likely', 'Both teams are in the channel name');
+      for (const h of hits) put(h.game.id, c.id, hits.length > 1 ? 'possible' : h.strength > 1 ? 'confirmed' : 'likely', 'Both sides are in the channel name');
     }
-    const guide = fromGuide(input.programmesFor(c));
-    for (const h of guide) put(h.game.id, c.id, h.confidence, 'Listed in the TV guide');
+    for (const h of guide) put(h.game.id, c.id, h.confidence, 'Listed in the TV guide', h.airs);
 
     const fix = networkFix.get(c.id);
     const network = fix === null ? null : fix ? networkById(fix) : channelNetwork(c.name);
     for (const g of network ? networkGames.get(network.id) ?? [] : []) {
       const showsAnother = guide.some((h) => h.game.id !== g.id && Math.abs(h.game.start - g.start) < 2 * HOUR);
       if (showsAnother && !guide.some((h) => h.game.id === g.id)) continue;
+      const listed = guide.some((h) => h.game.id === g.id);
+      if (g.kind === 'event' && !listed && programmes.some((p) => p.start < g.end && p.stop > g.start)) continue;
       // Local stations carry different football games by region.
-      const regional = network!.local && g.sport === 'football';
-      put(g.id, c.id, regional ? 'possible' : 'likely', `${network!.id} is a listed broadcaster`);
+      const regional = network!.local && (g.sport === 'football' || g.kind === 'event');
+      put(g.id, c.id, regional || g.allDay ? 'possible' : 'likely', `${network!.id} is a listed broadcaster`);
     }
   }
   const known = new Map(channels.map((c) => [c.id, c]));
@@ -185,5 +199,7 @@ export function matchAll(input: MatchInput): Map<string, Match[]> {
     if (c.kind === 'block') out.get(c.gameId)?.delete(c.channelId);
   }
   const q = (m: Match) => { const v = known.get(m.channelId)!.quality; return v ? QUALITY[v] : 3; };
-  return new Map([...out].map(([id, m]) => [id, [...m.values()].sort((a, b) => RANK[a.confidence] - RANK[b.confidence] || q(a) - q(b))]));
+  const later = (m: Match) => Number(!!m.airs && m.airs.start > now + 15 * MIN);
+  const dayLong = new Set(games.filter((g) => g.allDay).map((g) => g.id));
+  return new Map([...out].map(([id, m]) => [id, [...m.values()].sort((a, b) => (dayLong.has(id) ? later(a) - later(b) : 0) || RANK[a.confidence] - RANK[b.confidence] || q(a) - q(b))]));
 }

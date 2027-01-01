@@ -24,10 +24,10 @@ async function load(){if(!token)return login();try{const[s,r]=await Promise.all(
  root.replaceChildren(el('p',{textContent:`${s.channels} channels. ${shown.filter(g=>g.channels.length).length} of ${shown.length} live and upcoming games have a channel.`}),
  ...s.sources.filter(x=>!x.ok).map(x=>el('p',{className:'bad',textContent:`${x.name}: ${x.error}`})),
  el('div',{className:'bar'},el('button',{textContent:'Reload playlist and guide',onclick:async e=>{e.target.disabled=true;e.target.textContent='Reloading…';try{await api('/api/refresh','POST')}catch(x){fail(x)}load()}})),
- ...shown.map(g=>{const score=g.state==='live'?` ${g.away.score??''}–${g.home.score??''}`:'';
- return el('section',{},el('h2',{textContent:`${g.away.name} at ${g.home.name}${score}`}),
- el('div',{className:'soft',textContent:[g.leagueName,g.state==='live'?'Live, '+g.detail:new Date(g.start).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}),g.broadcasts.join(', ')].filter(Boolean).join(' · ')}),
- el('ul',{},...g.channels.slice(0,12).map(c=>el('li',{},el('span',{},c.name,el('div',{className:'soft',textContent:`${c.confidence[0].toUpperCase()+c.confidence.slice(1)}: ${c.reasons.join('; ')}`})),
+ ...shown.map(g=>{const score=g.home&&g.state==='live'?` ${g.away.score??''}–${g.home.score??''}`:'';
+ return el('section',{},el('h2',{textContent:[g.title+score,g.kind==='event'?g.subtitle:''].filter(Boolean).join(': ')}),
+ el('div',{className:'soft',textContent:[g.leagueName,g.kind==='match'?g.subtitle:'',g.state==='live'?'Live, '+g.detail:g.allDay?new Date(g.start).toLocaleDateString([],{weekday:'long'}):new Date(g.start).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}),g.broadcasts.join(', ')].filter(Boolean).join(' · ')}),
+ el('ul',{},...g.channels.slice(0,12).map(c=>el('li',{},el('span',{},c.name,el('div',{className:'soft',textContent:`${c.confidence[0].toUpperCase()+c.confidence.slice(1)}: ${c.reasons.join('; ')}${c.airs?'; on at '+new Date(c.airs.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}`})),
  ...(c.confidence==='pinned'?[]:[el('button',{textContent:'Right',onclick:()=>fix({kind:'pin',gameId:g.id,channelId:c.id})})]),el('button',{textContent:'Wrong',onclick:()=>fix({kind:'block',gameId:g.id,channelId:c.id})}))),
  ...(g.channels.length?[]:[el('li',{className:'soft',textContent:'No channel found'})])),finder(g))}))}catch(e){fail(e)}}
 load();
