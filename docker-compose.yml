@@ -1,6 +1,6 @@
 services:
   matchday:
-    image: ghcr.io/mstras/matchday:latest
+    image: ghcr.io/mstras/matchday:${MATCHDAY_VERSION:-latest}
     pull_policy: always
     container_name: matchday
     restart: unless-stopped

@@ -428,7 +428,8 @@ async function renderServer() {
       stat('Sources with a problem', down, down ? 'See the tables below' : 'Everything updated normally')),
     h('div', { class: 'bar' }, reload, h('button', { type: 'button', onclick: () => { if (now.channel) stop(); token = ''; memory.set('token', ''); showLogin(); } }, 'Sign out')),
     h('div', { class: 'cols' }, h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Playlist and guide')), table(feeds, 'Items'),
-      h('div', { class: 'head' }, h('h2', {}, 'Player shortcuts')), h('p', { class: 'soft' }, 'Space pauses. M mutes. F goes full screen. L jumps to live. [ and ] change channel.')),
+      h('div', { class: 'head' }, h('h2', {}, 'Player shortcuts')), h('p', { class: 'soft' }, 'Space pauses. M mutes. F goes full screen. L jumps to live. [ and ] change channel.'),
+      h('div', { class: 'head' }, h('h2', {}, 'Version')), h('p', { class: 'soft' }, `Matchday ${s.version}`)),
     h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Schedules and scores')), table(scores, 'Games'))));
 }
 

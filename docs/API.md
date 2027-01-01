@@ -4,8 +4,8 @@ Base URL is the user's server. Send `Authorization: Bearer <API_TOKEN>` on every
 
 | Call | Returns |
 |---|---|
-| `GET /api/health` | `{ok, apiVersion}` |
-| `GET /api/status` | `{channels, games, gamesWithChannels, sources:[{name, ok, lastSuccess, error, count}], playing:[{channelId, viewers}]}` |
+| `GET /api/health` | `{ok, apiVersion, version}` |
+| `GET /api/status` | `{version, channels, games, gamesWithChannels, sources:[{name, ok, lastSuccess, error, count}], playing:[{channelId, viewers}]}` |
 | `GET /api/leagues` | `{leagues:[{id, name, sport}]}` |
 | `GET /api/games?hours=24&league=nfl` | `{generatedAt, games:[Game]}` |
 | `GET /api/games/:id` | `Game` |

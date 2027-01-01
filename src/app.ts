@@ -20,6 +20,7 @@ const ASSETS = new Map([
   ['hls.js', asset('node_modules/hls.js/dist/hls.min.js')],
   ...['geist', 'sofia-sans-condensed'].flatMap((f) => ['latin', 'latin-ext'].map((s) => [`${f}-${s}.woff2`, asset(`public/fonts/${f}-${s}-wght-normal.woff2`)] as const)),
 ]);
+export const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const HOUR = 3_600_000;
 const ORDER = { live: 0, upcoming: 1, final: 2, postponed: 3 };
@@ -67,8 +68,9 @@ export function buildApp(d: { token: string; library: Library; store: Store; pla
 
   app.get<{ Params: { name?: string } }>('/assets/:name', (req, reply) => sendAsset(req, reply, req.params.name!));
   app.get('/', (req, reply) => sendAsset(req, reply, ''));
-  app.get('/api/health', () => ({ ok: true, apiVersion: 1 }));
+  app.get('/api/health', () => ({ ok: true, apiVersion: 1, version: VERSION }));
   app.get('/api/status', () => ({
+    version: VERSION,
     channels: library.channels.length, games: library.games.filter((g) => !g.quiet).length,
     gamesWithChannels: library.games.filter((g) => !g.quiet && library.matches.get(g.id)?.length).length,
     sources: [...library.status.values()].map((s) => ({ ...s, lastSuccess: s.lastSuccess && iso(s.lastSuccess) })), playing: player.active.map((p) => ({ ...p, channelName: library.channel(p.channelId)?.name ?? null })),
