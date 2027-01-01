@@ -27,7 +27,7 @@ jobs:
       - name: Start it and wait for it to answer
         run: |
           docker run -d --init --name matchday -p 8780:8780 -v matchday-data:/data \
-            -e API_TOKEN=0123456789abcdef -e M3U_URLS=http://127.0.0.1:1/none.m3u matchday-server
+            -e API_TOKEN=0123456789abcdef -e PASSWORD=ci-password -e M3U_URLS=http://127.0.0.1:1/none.m3u matchday-server
           for i in $(seq 20); do curl -fsS localhost:8780/api/health && ok=1 && break; sleep 1; done
           docker exec matchday ffmpeg -version | head -1
           docker exec matchday sh -c 'touch /data/x && rm /data/x'

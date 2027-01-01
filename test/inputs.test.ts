@@ -53,7 +53,7 @@ test('scoreboard parsing', () => {
 test('settings are checked', () => {
   const ok = { API_TOKEN: 'x'.repeat(16), M3U_URLS: 'http://a, http://b' };
   assert.equal(loadConfig(ok).m3uUrls.length, 2);
-  for (const bad of [{ API_TOKEN: 'short' }, { M3U_URLS: '' }, { LEAGUES: 'nlf' }, { MAX_STREAMS: 'two' }, { XTREAM_URL: 'http://a' }]) assert.throws(() => loadConfig({ ...ok, ...bad }));
+  for (const bad of [{ API_TOKEN: 'short' }, { PASSWORD: 'short' }, { M3U_URLS: '' }, { LEAGUES: 'nlf' }, { MAX_STREAMS: 'two' }, { XTREAM_URL: 'http://a' }]) assert.throws(() => loadConfig({ ...ok, ...bad }));
 });
 
 test('games are requested one day at a time, and later days are not fetched again every poll', async () => {

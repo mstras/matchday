@@ -1,10 +1,14 @@
 # Matchday API, version 1
 
-Base URL is the user's server. Send `Authorization: Bearer <API_TOKEN>` on every `/api/` call except `/api/health`. Times are ISO 8601 UTC. Errors are `{"error": "message"}`, written to be shown to the user. Ignore fields you don't know.
+Base URL is the user's server. Sign in once with `POST /api/login`, keep the returned token in the device's secure storage (Keychain or Keystore), and send `Authorization: Bearer <token>` on every other `/api/` call. A 401 means the device was signed out: ask for the password again. Times are ISO 8601 UTC. Errors are `{"error": "message"}`, written to be shown to the user. Ignore fields you don't know.
 
 | Call | Returns |
 |---|---|
 | `GET /api/health` | `{ok, apiVersion, version}` |
+| `GET /api/session` | No sign-in needed. `{signedIn, setup}`; `setup` is null when a password exists, `ready` when it can be created from here, or `home-only` |
+| `POST /api/login` `{password, device}` | `{token}`. Always send `device`, such as "Living room Apple TV"; it is shown in the dashboard. 403 = wrong password, 409 = none created yet, 429 = too many tries |
+| `POST /api/setup` `{password, device}` | Creates the password (at least 8 characters) and returns `{token}`. Home network only |
+| `POST /api/logout` | 204. Signs this device out |
 | `GET /api/status` | `{version, channels, games, gamesWithChannels, sources:[{name, ok, lastSuccess, error, count}], playing:[{channelId, viewers}]}` |
 | `GET /api/leagues` | `{leagues:[{id, name, sport}]}` |
 | `GET /api/games?hours=24&league=nfl` | `{generatedAt, games:[Game]}` |

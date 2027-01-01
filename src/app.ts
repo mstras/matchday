@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync } from 'node:fs';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Game } from './types.ts';
@@ -7,6 +7,7 @@ import type { Store } from './store.ts';
 import { PlayError, type Player } from './player.ts';
 import { LEAGUES } from './espn.ts';
 import { NETWORKS, networkById } from './networks.ts';
+import { addAuth } from './auth.ts';
 import { normalize } from './text.ts';
 import { missedChannels } from './missed.ts';
 
@@ -21,24 +22,17 @@ const ASSETS = new Map([
   ...['geist', 'sofia-sans-condensed'].flatMap((f) => ['latin', 'latin-ext'].map((s) => [`${f}-${s}.woff2`, asset(`public/fonts/${f}-${s}-wght-normal.woff2`)] as const)),
 ]);
 export const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const digest = (s: string) => createHash('sha256').update(s).digest();
 const HOUR = 3_600_000;
 const ORDER = { live: 0, upcoming: 1, final: 2, postponed: 3 };
 const text = { type: 'string', minLength: 1, maxLength: 200 } as const;
 const body = (properties: Record<string, unknown>) => ({ schema: { body: { type: 'object', required: Object.keys(properties), properties } } });
 
-export function buildApp(d: { token: string; library: Library; store: Store; player: Player }) {
+export function buildApp(d: { token: string; fixedPassword?: boolean; library: Library; store: Store; player: Player }) {
   const { library, store, player } = d;
   const app = Fastify({ bodyLimit: 100_000 });
-  const want = digest(d.token);
   const iso = (t: number) => new Date(t).toISOString();
 
-  app.addHook('onRequest', async (req, reply) => {
-    const path = req.routeOptions.url ?? '';
-    if (path === '/' || path === '/api/health' || path.startsWith('/hls/') || path.startsWith('/assets/')) return;
-    const given = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
-    if (!timingSafeEqual(digest(given), want)) return reply.code(401).send({ error: 'Wrong or missing API token' });
-  });
+  addAuth(app, store, { token: d.token, fixedPassword: d.fixedPassword ?? false });
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof PlayError) return reply.code(e.status).send({ error: e.message });
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: e.message });

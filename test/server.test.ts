@@ -63,7 +63,7 @@ const probe = async (path: string) => {
   return new Promise<string>((ok, no) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_tag_string', '-of', 'csv=p=0', base + path], (e, out) => e ? no(e) : ok(out)));
 };
 
-test('token is required everywhere except health, page and stream files', async () => {
+test('signing in is required everywhere except health, page and stream files', async () => {
   for (const url of ['/api/games', '/api/status', '/api/channels', '/nope']) assert.equal((await app.inject({ url })).statusCode, 401, url);
   assert.equal((await app.inject({ url: '/api/games', headers: { authorization: 'Bearer wrong' } })).statusCode, 401);
   assert.equal((await app.inject('/api/health')).statusCode, 200);

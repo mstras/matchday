@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Sign in with a password instead of the API token. You create it the first time you open the dashboard, and the browser stays signed in.
+- The Server page lists signed-in devices, signs them out, and changes the password.
+- `API_TOKEN` is now optional and only for your own scripts. `PASSWORD` is a new optional setting, useful if you forget the password.
+
 ## 0.1.0
 
 First version: the self-hosted server and its web dashboard.

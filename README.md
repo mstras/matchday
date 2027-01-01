@@ -4,12 +4,14 @@ Matches today's games to the channels in your own IPTV playlist, and plays them 
 
 ## Run it
 
-    cp .env.example .env        # fill in API_TOKEN and your playlist or Xtream login
+    cp .env.example .env        # fill in your playlist or Xtream login
     docker compose up -d
 
-Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the token and logins as secret). Every deploy pulls the latest image, which GitHub publishes after each passing change to `main`. To run your own changes, use `docker build -t ghcr.io/mstras/matchday .` and `docker compose up -d --pull never`.
+Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the logins as secret). Every deploy pulls the latest image, which GitHub publishes after each passing change to `main`. To run your own changes, use `docker build -t ghcr.io/mstras/matchday .` and `docker compose up -d --pull never`.
 
-Open `http://<server>:8780` and enter the token. The dashboard has a live games board, a built-in player, a TV guide, channel browsing, favorites and tools to correct matches.
+Open `http://<server>:8780` and create a password. Do this from your home network: until a password exists, Matchday refuses setup through a proxy or from outside. Forgot it? Set `PASSWORD` in the stack and redeploy.
+
+The dashboard has a live games board, a built-in player, a TV guide, channel browsing, favorites and tools to correct matches.
 
 Use HTTPS when you reach it from outside your home. All video passes through this server, so away from home it uses your upload speed.
 

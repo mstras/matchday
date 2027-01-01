@@ -6,7 +6,8 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      API_TOKEN: ${API_TOKEN:?Set API_TOKEN to a random value of at least 16 characters}
+      PASSWORD: ${PASSWORD:-}
+      API_TOKEN: ${API_TOKEN:-}
       M3U_URLS: ${M3U_URLS:-}
       XTREAM_URL: ${XTREAM_URL:-}
       XTREAM_USER: ${XTREAM_USER:-}

@@ -40,7 +40,7 @@ function icon(name) {
 const iconBtn = (name, label, onclick, extra = {}) => h('button', { type: 'button', ...extra, class: `icon ${extra.class ?? ''}`, 'aria-label': label, title: label, onclick }, icon(name));
 const memory = { get(k, d) { try { return JSON.parse(localStorage.getItem(`md.${k}`)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(`md.${k}`, JSON.stringify(v)); } catch { /* private mode */ } } };
 
-let token = memory.get('token', '');
+try { localStorage.removeItem('md.token'); } catch { /* from an older version */ }
 const clientId = (() => { // randomUUID needs HTTPS, and this is often opened over plain HTTP at home
   try { const old = sessionStorage.getItem('md.client'); if (old) return old; } catch { /* fall through */ }
   const id = `web-${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -50,9 +50,9 @@ const clientId = (() => { // randomUUID needs HTTPS, and this is often opened ov
 async function api(path, method = 'GET', body, opts = {}) {
   let r;
   try {
-    r = await fetch(path, { ...opts, method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    r = await fetch(path, { ...opts, method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   } catch (e) { if (e.name === 'AbortError') throw e; throw Object.assign(new Error("Can't reach the Matchday server. Check that it's running."), { status: 0 }); }
-  if (r.status === 401) { showLogin(token ? "That token wasn't accepted." : ''); throw Object.assign(new Error('Sign in again'), { status: 401 }); }
+  if (r.status === 401) { if (!$('#shell').hidden) start(); throw Object.assign(new Error('Sign in again'), { status: 401 }); }
   const j = r.status === 204 ? null : await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `The server answered with error ${r.status}`), { status: r.status });
   return j;
@@ -243,7 +243,7 @@ function stop() {
   document.title = 'Matchday';
   morph(() => { document.body.classList.remove('playing'); stage.classList.remove('idle'); renderBoard(); renderRail(); place(); });
 }
-addEventListener('pagehide', () => { if (now.channel) fetch(`/api/play/${clientId}`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` }, keepalive: true }); });
+addEventListener('pagehide', () => { if (now.channel) fetch(`/api/play/${clientId}`, { method: 'DELETE', keepalive: true }); });
 /** The player shrinks into the corner when its place on the page is out of view. */
 let slotSeen = true;
 new IntersectionObserver(([e]) => { slotSeen = e.intersectionRatio > 0.3; place(); }, { threshold: [0, 0.3, 0.6] }).observe($('#slot'));
@@ -410,7 +410,7 @@ async function renderFixes() {
       m.total ? [h('p', { class: 'soft' }, 'These are named like a game. Some belong to leagues Matchday does not cover. Copy the list to report ones that should have matched.'), h('div', { class: 'bar' }, h('button', { type: 'button', onclick: copy }, 'Copy list')), area] : empty('Nothing missed', 'Every channel named like a game was matched.'))));
 }
 async function renderServer() {
-  const mine = ++drawn, s = await api('/api/status');
+  const mine = ++drawn, [s, dev] = await Promise.all([api('/api/status'), api('/api/devices')]);
   if (mine !== drawn) return;
   const ago = (t) => { if (!t) return 'Never'; const m = Math.round((Date.now() - Date.parse(t)) / 60_000); return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} hr ago`; };
   const names = new Map((await api('/api/leagues')).leagues.map((l) => [l.id, l.name]));
@@ -426,8 +426,11 @@ async function renderServer() {
       stat('Channels', s.channels, `from ${plural(feeds.filter((x) => !x.name.startsWith('Guide')).length, 'source')}`),
       stat('Streams open', s.playing.length, s.playing.length ? s.playing.map((p) => p.channelName).filter(Boolean).join(', ') : 'Nothing is playing'),
       stat('Sources with a problem', down, down ? 'See the tables below' : 'Everything updated normally')),
-    h('div', { class: 'bar' }, reload, h('button', { type: 'button', onclick: () => { if (now.channel) stop(); token = ''; memory.set('token', ''); showLogin(); } }, 'Sign out')),
+    h('div', { class: 'bar' }, reload, h('button', { type: 'button', onclick: () => { if (now.channel) stop(); attempt(async () => { await api('/api/logout', 'POST'); start(); }); } }, 'Sign out')),
     h('div', { class: 'cols' }, h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Playlist and guide')), table(feeds, 'Items'),
+      h('div', { class: 'head' }, h('h2', {}, 'Signed-in devices')), h('table', {}, h('tbody', {}, dev.devices.map((x) => h('tr', {}, h('td', {}, x.name, h('div', { class: 'soft' }, x.current ? 'This browser' : `Last used ${new Date(x.lastUsed).toLocaleDateString()}`)),
+        h('td', {}, !x.current && h('button', { type: 'button', onclick: () => attempt(async () => { await api(`/api/devices/${x.id}`, 'DELETE'); toast('Signed out'); renderServer(); }) }, 'Sign out')))))),
+      h('button', { type: 'button', class: 'more', onclick: () => openPassword(dev.passwordFixed) }, 'Change password'),
       h('div', { class: 'head' }, h('h2', {}, 'Player shortcuts')), h('p', { class: 'soft' }, 'Space pauses. M mutes. F goes full screen. L jumps to live. [ and ] change channel.'),
       h('div', { class: 'head' }, h('h2', {}, 'Version')), h('p', { class: 'soft' }, `Matchday ${s.version}`)),
     h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Schedules and scores')), table(scores, 'Games'))));
@@ -468,6 +471,16 @@ async function openChannel(c, programme) {
     h('h3', {}, 'Which network is this?'), h('p', { class: 'soft', style: { 'margin-bottom': '10px' } }, 'Set this if Matchday gets it wrong. Games on that network will then match this channel from now on.'), pick);
 }
 
+function openPassword(fixed) {
+  if (fixed) return open('Change password', h('p', { class: 'soft' }, "The password is set in the server's settings. Change PASSWORD in your Docker stack and redeploy."));
+  const box = (label, auto) => { const i = h('input', { type: 'password', required: true, autocomplete: auto }); return [i, h('label', { class: 'field' }, label, i)]; };
+  const [old, oldRow] = box('Current password', 'current-password'), [next, nextRow] = box('New password, at least 8 characters', 'new-password'), err = h('p', { class: 'bad', role: 'alert' });
+  next.minLength = 8;
+  open('Change password', h('form', { class: 'stack', onsubmit: async (e) => { e.preventDefault(); err.textContent = '';
+    try { await api('/api/password', 'PUT', { current: old.value, password: next.value }); sheet.close(); toast('Password changed'); render(); } catch (x) { err.textContent = x.message; } } },
+    oldRow, nextRow, h('p', { class: 'soft' }, 'Your other devices will need to sign in again.'), err, h('button', { class: 'primary' }, 'Change password')));
+}
+
 // ---- sidebar ----
 async function renderSide() {
   const live = games.filter((g) => g.state === 'live' && g.channels.length).length;
@@ -494,12 +507,34 @@ function route() {
   };
   if (now.channel) morph(change); else change();
 }
-function showLogin(msg = '') { $('#shell').hidden = true; $('#login').hidden = false; $('#loginError').textContent = msg; $('#token').focus(); }
+/** Shows the dashboard if this browser is signed in, otherwise the sign-in or first-time form. */
+let firstTime = false;
+async function start() {
+  let s;
+  try { s = await api('/api/session'); } catch (e) { return showLogin(null, e.message); }
+  if (!s.signedIn) return showLogin(s.setup);
+  try { await boot(); } catch (e) { if (e.status !== 401) showLogin(null, e.message); }
+}
+function showLogin(setup, msg = '') {
+  firstTime = setup === 'ready';
+  const away = setup === 'home-only', pw = $('#password');
+  $('#shell').hidden = true; $('#login').hidden = false; $('#loginError').textContent = msg; if (sheet.open) sheet.close();
+  $('#loginIntro').textContent = firstTime ? 'Create a password for this dashboard. Your phone and TV apps will use it too. At least 8 characters.'
+    : away ? "No password has been created yet. Open Matchday on your home network, using the server's local address, to create one." : '';
+  pw.autocomplete = firstTime ? 'new-password' : 'current-password'; pw.minLength = firstTime ? 8 : 0; pw.value = '';
+  $('#loginGo').textContent = firstTime ? 'Create password' : 'Sign in';
+  for (const e of [pw, $('#loginGo'), document.querySelector('label[for=password]')]) e.hidden = away;
+  if (!away) pw.focus();
+}
 async function boot() {
   const [f] = await Promise.all([api('/api/favorites'), loadGames(true)]);
   favorites = new Set(f.teamIds); $('#login').hidden = true; $('#shell').hidden = false; route(); renderSide(); renderHealth().catch(() => {});
 }
-$('#login').addEventListener('submit', async (e) => { e.preventDefault(); token = $('#token').value.trim(); try { await boot(); memory.set('token', token); $('#token').value = ''; } catch (x) { if (x.status !== 401) $('#loginError').textContent = x.message; } });
+$('#login').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('#loginError').textContent = ''; $('#loginGo').disabled = true;
+  try { await api(firstTime ? '/api/setup' : '/api/login', 'POST', { password: $('#password').value }); $('#password').value = ''; await boot(); }
+  catch (x) { $('#loginError').textContent = x.message; $('#password').select(); } finally { $('#loginGo').disabled = false; }
+});
 addEventListener('hashchange', route);
 setInterval(() => { if (!document.hidden && !$('#shell').hidden) loadGames().catch(() => {}); }, 30_000);
 setInterval(() => { if (!document.hidden && !$('#shell').hidden) renderHealth().catch(() => {}); }, 300_000);
@@ -507,4 +542,4 @@ addEventListener('resize', debounce(() => { slide($('nav'), 'nav'); const t = ro
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#shell').hidden) loadGames().catch(() => {}); });
 document.body.dataset.view = 'games';
 for (const a of document.querySelectorAll('nav a')) a.prepend(icon(a.hash.slice(1)));
-if (token) boot().catch((e) => { if (e.status !== 401) showLogin(e.message); }); else showLogin();
+start();

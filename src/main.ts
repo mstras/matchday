@@ -5,13 +5,15 @@ import { Store } from './store.ts';
 import { Library } from './library.ts';
 import { Player } from './player.ts';
 import { buildApp } from './app.ts';
+import { applyFixedPassword } from './auth.ts';
 
 let config: Config;
 try { config = loadConfig(process.env); } catch (e) { console.error((e as Error).message); process.exit(1); }
 const store = new Store(config.dataDir);
 const library = new Library(config, store);
 const player = new Player({ dir: join(tmpdir(), 'matchday-hls'), maxStreams: config.maxStreams, userAgent: config.userAgent });
-const app = buildApp({ token: config.token, library, store, player });
+await applyFixedPassword(store, config.password);
+const app = buildApp({ token: config.token, fixedPassword: !!config.password, library, store, player });
 await app.listen({ port: config.port, host: '0.0.0.0' });
 console.log(`Matchday is listening on port ${config.port}`);
 library.start(console.error);

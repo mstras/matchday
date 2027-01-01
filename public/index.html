@@ -11,11 +11,12 @@
 <body>
 <form id="login" hidden>
   <h1>Matchday</h1>
-  <label for="token">API token</label>
-  <input id="token" type="password" autocomplete="current-password" required>
+  <p id="loginIntro"></p>
+  <input type="text" name="username" value="matchday" autocomplete="username" hidden>
+  <label for="password">Password</label>
+  <input id="password" type="password" required>
   <p id="loginError" role="alert"></p>
-  <button class="primary">Open dashboard</button>
-  <p class="soft">This is the API_TOKEN you set for the server.</p>
+  <button class="primary" id="loginGo">Sign in</button>
 </form>
 <div id="shell" hidden>
   <aside id="side">
