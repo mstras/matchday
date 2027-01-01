@@ -1,0 +1,21 @@
+# Matchday server (working name)
+
+Matches today's games to the channels in your own IPTV playlist, and plays them in the Matchday apps.
+
+## Run it
+
+    cp .env.example .env        # fill in API_TOKEN and your playlist or Xtream login
+    mkdir -p data && sudo chown 1000:1000 data
+    docker compose up -d --build
+
+Open `http://<server>:8780` and enter the token. Mark matches Right or Wrong, or search for the correct channel.
+
+Use HTTPS when you reach it from outside your home. All video passes through this server, so away from home it uses your upload speed.
+
+## Limits
+
+- Scores come from ESPN's public but undocumented feed, which could change without notice.
+- Team names are matched in English only.
+- No sports without two teams yet (F1, golf, UFC, tennis).
+
+`docs/API.md` is the contract for the apps. Tests: `npm ci && npm test` (needs ffmpeg).
