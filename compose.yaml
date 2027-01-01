@@ -1,0 +1,24 @@
+services:
+  matchday:
+    build: .
+    image: matchday-server
+    container_name: matchday
+    restart: unless-stopped
+    init: true
+    environment:
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN to a random value of at least 16 characters}
+      M3U_URLS: ${M3U_URLS:-}
+      XTREAM_URL: ${XTREAM_URL:-}
+      XTREAM_USER: ${XTREAM_USER:-}
+      XTREAM_PASS: ${XTREAM_PASS:-}
+      EPG_URLS: ${EPG_URLS:-}
+      MAX_STREAMS: ${MAX_STREAMS:-1}
+      LEAGUES: ${LEAGUES:-}
+    ports:
+      - "${HOST_PORT:-8780}:8780"
+    volumes:
+      # Saved corrections and favorites. Set DATA_PATH to a folder owned by 1000:1000 to keep them there.
+      - ${DATA_PATH:-matchday-data}:/data
+
+volumes:
+  matchday-data:
