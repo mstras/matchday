@@ -5,9 +5,9 @@ Matches today's games to the channels in your own IPTV playlist, and plays them 
 ## Run it
 
     cp .env.example .env        # fill in API_TOKEN and your playlist or Xtream login
-    docker compose up -d --build
+    docker compose up -d
 
-Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the token and logins as secret). Every deploy builds the latest `main` from GitHub.
+Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the token and logins as secret). Every deploy pulls the latest image, which GitHub publishes after each passing change to `main`. To run your own changes, use `docker build -t ghcr.io/mstras/matchday .` and `docker compose up -d --pull never`.
 
 Open `http://<server>:8780` and enter the token. Mark matches Right or Wrong, or search for the correct channel.
 
