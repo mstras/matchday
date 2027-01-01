@@ -31,7 +31,8 @@ export async function fetchLeague(league: string, now: number, base = 'https://s
   if (!l) throw new Error(`Unknown league ${league}`);
   if (!TEAM_SPORTS.has(l.path.split('/')[0]!)) return fetchSolo(league, now, base);
   const url = `${base}/apis/site/v2/sports/${l.path}/scoreboard`;
-  const days = await eachDay([-1, 0, 1, 2], now, async (day, fresh) =>
+  // Fresh days last, so a game listed twice keeps its newest score.
+  const days = await eachDay([2, 1, -1, 0], now, async (day, fresh) =>
     loadDay(`${url}?dates=${day}&limit=500${l.query ?? ''}`, fresh, now, (body) => parseScoreboard(body, league)));
   return [...new Map(days.flat().map((g) => [g.id, g])).values()];
 }

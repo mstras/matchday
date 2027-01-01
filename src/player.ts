@@ -8,15 +8,18 @@ export class PlayError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
+/** What the viewer's device can decode beyond H.264 and AAC. */
+export type Device = { hevc: boolean; ac3: boolean };
+const APPLE: Device = { hevc: true, ac3: true };
 type Codecs = { video: string | null; audio: string | null };
 type Session = {
   id: string; channelId: string; dir: string; viewers: Set<string>; lastUsed: number;
+  device: Device; needs: Device;
   proc: ChildProcess | null; stopped: boolean; ready: Promise<void>; finished: Promise<void>;
 };
 const PROTOCOLS = ['-protocol_whitelist', 'http,https,tcp,tls,crypto,hls,data'];
-const APPLE_AUDIO = new Set(['aac', 'ac3', 'eac3']);
 
-/** Repackages a channel as HLS without re-encoding video. One provider connection per channel, shared by viewers. */
+/** Repackages a channel as HLS. Video is only re-encoded when the viewer's device can't decode it. One provider connection per channel, shared by viewers. */
 export class Player {
   private sessions = new Map<string, Session>();
   private closing = new Set<Promise<void>>();
@@ -37,10 +40,12 @@ export class Player {
 
   get active() { return [...this.sessions.values()].map((s) => ({ channelId: s.channelId, viewers: s.viewers.size })); }
 
-  async play(channel: Channel, clientId: string): Promise<string> {
+  async play(channel: Channel, clientId: string, device: Device = APPLE): Promise<string> {
     const session = await this.exclusive(async () => {
       await this.release(clientId, channel.id); // close the old stream before opening another
-      let s = [...this.sessions.values()].find((x) => x.channelId === channel.id);
+      const s0 = [...this.sessions.values()].filter((x) => x.channelId === channel.id);
+      if (!device.hevc || !device.ac3) await Promise.allSettled(s0.map((x) => x.ready)); // formats are known once it has started
+      let s = s0.find((x) => this.sessions.has(x.id) && (device.hevc || !x.needs.hevc) && (device.ac3 || !x.needs.ac3));
       if (!s) {
         if (this.sessions.size >= this.opts.maxStreams) {
           const idle = [...this.sessions.values()].filter((x) => Date.now() - x.lastUsed > 15_000).sort((a, b) => a.lastUsed - b.lastUsed)[0];
@@ -48,7 +53,7 @@ export class Player {
           await this.stop(idle);
         }
         await Promise.all(this.closing); // includes streams being closed by the idle timer
-        s = this.open(channel);
+        s = this.open(channel, device);
       }
       s.viewers.add(clientId); s.lastUsed = Date.now();
       return s;
@@ -81,11 +86,11 @@ export class Player {
     }
   }
 
-  private open(channel: Channel): Session {
+  private open(channel: Channel, device: Device): Session {
     const id = randomBytes(18).toString('base64url');
     const s: Session = {
       id, channelId: channel.id, dir: join(this.opts.dir, id), viewers: new Set(), lastUsed: Date.now(),
-      proc: null, stopped: false, ready: Promise.resolve(), finished: Promise.resolve(),
+      device, needs: device, proc: null, stopped: false, ready: Promise.resolve(), finished: Promise.resolve(),
     };
     mkdirSync(s.dir, { recursive: true });
     this.sessions.set(id, s);
@@ -101,13 +106,19 @@ export class Player {
       this.codecs.set(channel.id, codecs);
     }
     if (s.stopped) throw new PlayError(409, 'Playback was stopped');
-    const hevc = codecs.video === 'hevc'; // Apple only plays HEVC from fMP4 segments
-    const copyAudio = codecs.audio !== null && APPLE_AUDIO.has(codecs.audio);
+    const hevc = codecs.video === 'hevc' && s.device.hevc; // plays only from fMP4 segments
+    const ac3 = (codecs.audio === 'ac3' || codecs.audio === 'eac3') && s.device.ac3;
+    const copyVideo = hevc || codecs.video === 'h264' || codecs.video === null;
+    const copyAudio = ac3 || codecs.audio === 'aac';
+    s.needs = { hevc, ac3 };
+    const video = copyVideo ? ['-c:v', 'copy', ...(hevc ? ['-tag:v', 'hvc1'] : [])] : [
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '6M', '-bufsize', '12M',
+      '-vf', "yadif=deint=interlaced,scale=-2:'min(1080,ih)',format=yuv420p", '-force_key_frames', 'expr:gte(t,n_forced*2)'];
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...PROTOCOLS, '-user_agent', this.opts.userAgent,
-      '-rw_timeout', '15000000', '-fflags', '+genpts+discardcorrupt', '-i', channel.url,
-      '-map', '0:v:0?', '-map', '0:a:0?', '-c:v', 'copy', ...(hevc ? ['-tag:v', 'hvc1'] : []),
+      '-rw_timeout', '15000000', '-fflags', '+genpts+discardcorrupt', '-analyzeduration', '1500000', '-i', channel.url,
+      '-map', '0:v:0?', '-map', '0:a:0?', ...video,
       ...(copyAudio ? ['-c:a', 'copy', ...(hevc && codecs.audio === 'aac' ? ['-bsf:a', 'aac_adtstoasc'] : [])] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
-      '-f', 'hls', '-hls_time', '4', '-hls_list_size', '15', '-hls_flags', 'delete_segments+independent_segments+temp_file',
+      '-f', 'hls', '-hls_time', '2', '-hls_list_size', '30', '-hls_flags', 'delete_segments+independent_segments+temp_file',
       ...(hevc ? ['-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4'] : []),
       '-hls_segment_filename', join(s.dir, hevc ? 'seg%d.m4s' : 'seg%d.ts'), join(s.dir, 'index.m3u8')];
     const proc = this.run(s, 'ffmpeg', args);
@@ -124,7 +135,7 @@ export class Player {
 
   private async probe(s: Session, url: string): Promise<Codecs> {
     const proc = this.run(s, 'ffprobe', ['-v', 'error', ...PROTOCOLS, '-user_agent', this.opts.userAgent, '-rw_timeout', '10000000',
-      '-analyzeduration', '3000000', '-probesize', '3000000', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', url]);
+      '-analyzeduration', '1500000', '-probesize', '2000000', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', url]);
     let out = '';
     proc.stdout?.on('data', (d) => { out += d; });
     const limit = setTimeout(() => proc.kill('SIGKILL'), 15_000);

@@ -9,10 +9,11 @@ Base URL is the user's server. Send `Authorization: Bearer <API_TOKEN>` on every
 | `GET /api/leagues` | `{leagues:[{id, name, sport}]}` |
 | `GET /api/games?hours=24&league=nfl` | `{generatedAt, games:[Game]}` |
 | `GET /api/games/:id` | `Game` |
-| `GET /api/channels?q=&group=&offset=0&limit=100` | `{total, channels:[{id, name, group, logo, quality, now, next}]}`; `now`/`next` are `{title, subtitle, start, stop}` or null |
+| `GET /api/channels?q=&group=&starred=&offset=0&limit=100` | `{total, channels:[{id, name, group, logo, quality, now, next}]}`; `now`/`next` are `{title, subtitle, start, stop}` or null |
 | `GET /api/missed` | `{total, groups:[{style, count, examples}]}`: channels named like a game that matched nothing. For tuning, not for the apps. |
 | `GET /api/groups` | `{groups:[string]}` |
-| `POST /api/play` `{channelId, clientId}` | `{hlsPath}` |
+| `GET /api/guide?from=&hours=3&q=&group=&offset=0&limit=50` | `{from, to, total, channels:[{id, name, group, logo, quality, programmes:[{title, subtitle, start, stop}]}]}`; only channels with listings in that window |
+| `POST /api/play` `{channelId, clientId, hevc?, ac3?}` | `{hlsPath}`. `hevc` and `ac3` default to true; send false if the device can't decode them and the server converts. |
 | `DELETE /api/play/:clientId` | 204 |
 | `GET /api/favorites`, `PUT` `{teamIds}` | `{teamIds}` |
 | `GET /api/networks` | `{networks:[string]}` |
@@ -51,7 +52,7 @@ Team: `{id, name, shortName, nickname, location, abbreviation, logo, score}`. `s
 - `airs` is the guide listing behind a match: when that channel shows it. Null when the match didn't come from the guide.
 - Individual tennis matches appear only when a channel has them.
 
-Games arrive in display order: live, upcoming, final, postponed, with favorites first in each. `channels` is best first and can be empty. Favorites hold Team ids, or `league:<id>` (such as `league:f1`) to follow a whole league.
+Games arrive in display order: live, upcoming, final, postponed, with favorites first in each. `channels` is best first and can be empty. Favorites hold Team ids, `channel:<id>`, or `league:<id>` (such as `league:f1`) to follow a whole league.
 
 ## App rules
 

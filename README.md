@@ -9,12 +9,13 @@ Matches today's games to the channels in your own IPTV playlist, and plays them 
 
 Or deploy it in Dockhand: use `docker-compose.yml` as the stack, and enter the settings from `.env.example` as its environment variables (mark the token and logins as secret). Every deploy pulls the latest image, which GitHub publishes after each passing change to `main`. To run your own changes, use `docker build -t ghcr.io/mstras/matchday .` and `docker compose up -d --pull never`.
 
-Open `http://<server>:8780` and enter the token. Mark matches Right or Wrong, or search for the correct channel.
+Open `http://<server>:8780` and enter the token. The dashboard has a live games board, a built-in player, a TV guide, channel browsing, favorites and tools to correct matches.
 
 Use HTTPS when you reach it from outside your home. All video passes through this server, so away from home it uses your upload speed.
 
 ## Limits
 
+- Browsers can't play every format. When yours can't, the server converts the video, which uses a lot of CPU while you watch.
 - Scores come from ESPN's public but undocumented feed, which could change without notice.
 - Team names are matched in English only.
 - ESPN gives no broadcast times for golf or tennis days, so those rely on your TV guide for when a channel is showing them.

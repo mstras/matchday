@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "fastify": "^5.12.10",
+    "hls.js": "^1.7.5",
     "saxes": "^6.0.0"
   },
   "devDependencies": {

@@ -136,3 +136,30 @@ test('a new channel waits for a stream the idle timer is still closing', async (
   }
   assert.equal(peak, 1);
 });
+test('dashboard files are served with a strict policy, and nothing else is', async () => {
+  const page = await app.inject('/');
+  assert.match(String(page.headers['content-security-policy']), /script-src 'self'/);
+  for (const m of page.body.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) assert.equal((await app.inject(m[1]!)).statusCode, 200, m[1]);
+  const css = (await app.inject('/assets/app.css')).body;
+  for (const m of css.matchAll(/url\((\/assets\/[^)]+)\)/g)) assert.equal((await app.inject(m[1]!)).statusCode, 200, m[1]);
+  const etag = String((await app.inject('/assets/app.js')).headers.etag);
+  assert.equal((await app.inject({ url: '/assets/app.js', headers: { 'if-none-match': etag } })).statusCode, 304);
+  for (const url of ['/assets/..%2fpackage.json', '/assets/state.json']) assert.equal((await app.inject(url)).statusCode, 404);
+});
+test('guide, starred channels and corrections carry names', async () => {
+  const id = idOf('Mystery');
+  assert.equal((await call('GET', '/api/guide?hours=3')).json().total, 0);
+  assert.equal((await call('GET', '/api/guide?from=nonsense')).statusCode, 400);
+  await call('PUT', '/api/favorites', { teamIds: [`channel:${id}`] });
+  assert.deepEqual((await call('GET', '/api/channels?starred=true')).json().channels.map((c: { name: string }) => c.name), ['Mystery']);
+  const c = await call('POST', '/api/corrections', { kind: 'network', channelId: id, network: 'ESPN' });
+  assert.equal((await call('GET', '/api/corrections')).json().corrections[0].channelName, 'Mystery');
+  await call('DELETE', `/api/corrections/${c.json().id}`);
+});
+test('a device without HEVC gets H.264 instead', async () => {
+  const r = await call('POST', '/api/play', { channelId: idOf('HEVC'), clientId: 'web', hevc: false, ac3: false });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(await probe(r.json().hlsPath), /h264[\s\S]*aac/);
+  await call('DELETE', '/api/play/web');
+  assert.equal(peak, 1);
+});

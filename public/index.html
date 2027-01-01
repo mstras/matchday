@@ -1,47 +1,45 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Matchday</title>
-<style>
-:root{color-scheme:light dark;--line:color-mix(in srgb,CanvasText 18%,Canvas);--soft:color-mix(in srgb,CanvasText 65%,Canvas)}
-body{font:16px/1.45 system-ui,sans-serif;margin:0 auto;max-width:820px;padding:20px 16px 60px}
-h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:0}section{border-top:1px solid var(--line);padding:16px 0}
-.soft{color:var(--soft);font-size:14px}ul{list-style:none;margin:10px 0 0;padding:0}li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0}
-li>span{flex:1 1 120px;overflow-wrap:anywhere}button,input{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:Canvas;color:CanvasText}
-select{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:Canvas;color:CanvasText}textarea{width:100%;box-sizing:border-box;height:240px;font:13px/1.4 ui-monospace,monospace}form,.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}input{flex:1 1 180px;min-width:0}.bad{color:light-dark(#b00020,#ff8a8a)}
-</style><h1>Matchday</h1><div id="app"></div>
-<script>
-const root=document.getElementById('app');let token='';try{token=localStorage.token||''}catch{}
-const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
-async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)});
- if(r.status===401){login('That token was not accepted.');throw 0}const j=r.status===204?null:await r.json();if(!r.ok)throw Error(j.error);return j}
-function login(msg=''){const i=el('input',{type:'password',placeholder:'API token',ariaLabel:'API token',autocomplete:'off'});
- const f=el('form',{onsubmit:e=>{e.preventDefault();token=i.value.trim();try{localStorage.token=token}catch{}load()}},i,el('button',{textContent:'Open'}));root.replaceChildren(el('p',{className:'bad',textContent:msg}),f)}
-const fail=e=>{if(e)alertBox(e.message)};const alertBox=m=>{document.querySelector('.msg')?.remove();root.prepend(el('p',{className:'bad msg',textContent:m}))};
-async function fix(b){try{await api('/api/corrections','POST',b);await load()}catch(e){fail(e)}}
-function finder(g){const i=el('input',{placeholder:'Find a channel to add',ariaLabel:'Find a channel'}),out=el('ul');
- return el('div',{},el('form',{onsubmit:async e=>{e.preventDefault();try{const r=await api('/api/channels?limit=15&q='+encodeURIComponent(i.value));
- out.replaceChildren(...(r.channels.length?r.channels.map(c=>el('li',{},el('span',{textContent:c.name}),el('button',{textContent:'Use for this game',onclick:()=>fix({kind:'pin',gameId:g.id,channelId:c.id})}))):[el('li',{textContent:'No channels found'})]))}catch(x){fail(x)}}},i,el('button',{textContent:'Search'})),out)}
-const view={league:'',show:'yes'};
-function pick(key,label,options){const s=el('select',{ariaLabel:label,onchange:()=>{view[key]=s.value;draw()}},...options.map(([v,t])=>el('option',{value:v,textContent:t})));s.value=view[key];return s}
-async function play(c,out){out.replaceChildren('Starting…');const t=Date.now();try{const r=await api('/api/play','POST',{channelId:c.id,clientId:'test-page'});
- out.replaceChildren(`Works, started in ${((Date.now()-t)/1000).toFixed(1)} seconds. `,el('a',{href:r.hlsPath,target:'_blank',textContent:'Open it'}),' (plays in Safari on iPhone or Mac).')}catch(e){out.replaceChildren(el('span',{className:'bad',textContent:e.message||'Could not play'}))}}
-async function missed(out){out.replaceChildren('Checking…');try{const r=await api('/api/missed');if(!r.total)return out.replaceChildren('Every channel that looks like a game was matched.');
- const a=el('textarea',{readOnly:true,ariaLabel:'Missed channels',value:`${r.total} missed\n`+r.groups.map(g=>`\n${g.style} (${g.count})\n`+g.examples.map(x=>'  '+x).join('\n')).join('\n')});
- out.replaceChildren(el('p',{textContent:`${r.total} channels are named like a game but matched nothing. Some will be leagues Matchday doesn't cover. Copy this to report them.`}),a);a.focus();a.select()}catch(e){fail(e)}}
-let data=null;
-async function load(){if(!token)return login();try{const[s,r]=await Promise.all([api('/api/status'),api('/api/games?hours=36')]);
- data={s,r};draw()}catch(e){fail(e)}}
-function draw(){const{s,r}=data,all=r.games.filter(g=>g.state!=='final'),out=el('div');
- const shown=all.filter(g=>(!view.league||g.league===view.league)&&(view.show==='all'||(view.show==='yes')===g.channels.length>0));
- const leagues=[...new Map(all.map(g=>[g.league,g.leagueName]))].sort((a,b)=>a[1].localeCompare(b[1]));
- root.replaceChildren(el('p',{textContent:`${s.channels} channels. ${all.filter(g=>g.channels.length).length} of ${all.length} live and upcoming games have a channel.`}),
- ...s.sources.filter(x=>!x.ok).map(x=>el('p',{className:'bad',textContent:`${x.name}: ${x.error}`})),
- el('div',{className:'bar'},el('button',{textContent:'Reload playlist and guide',onclick:async e=>{e.target.disabled=true;e.target.textContent='Reloading…';try{await api('/api/refresh','POST')}catch(x){fail(x)}load()}}),el('button',{textContent:'List missed channels',onclick:()=>missed(out)})),out,
- el('div',{className:'bar'},pick('league','League',[['','All leagues'],...leagues]),pick('show','Show',[['yes','With a channel'],['no','No channel found'],['all','All games']])),
- ...(shown.length?[]:[el('p',{className:'soft',textContent:'No games here. Try another filter.'})]),
- ...shown.map(g=>{const score=g.home&&g.state==='live'?` ${g.away.score??''}–${g.home.score??''}`:'';
- return el('section',{},el('h2',{textContent:[g.title+score,g.kind==='event'?g.subtitle:''].filter(Boolean).join(': ')}),
- el('div',{className:'soft',textContent:[g.leagueName,g.kind==='match'?g.subtitle:'',g.state==='live'?'Live, '+g.detail:g.allDay?new Date(g.start).toLocaleDateString([],{weekday:'long'}):new Date(g.start).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}),g.broadcasts.join(', ')].filter(Boolean).join(' · ')}),
- el('ul',{},...g.channels.slice(0,12).map(c=>{const o=el('div',{className:'soft',style:'flex-basis:100%'});return el('li',{},el('span',{},c.name,el('div',{className:'soft',textContent:`${c.confidence[0].toUpperCase()+c.confidence.slice(1)}: ${c.reasons.join('; ')}${c.airs?'; on at '+new Date(c.airs.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}`})),
- ...(c.confidence==='pinned'?[]:[el('button',{textContent:'Right',onclick:()=>fix({kind:'pin',gameId:g.id,channelId:c.id})})]),el('button',{textContent:'Wrong',onclick:()=>fix({kind:'block',gameId:g.id,channelId:c.id})}),el('button',{textContent:'Play test',onclick:()=>play(c,o)}),o)}),
- ...(g.channels.length?[]:[el('li',{className:'soft',textContent:'No channel found'})])),finder(g))}))}
-load();
-</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fbf9f7" media="(prefers-color-scheme: light)">
+<title>Matchday</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Matchday</h1>
+  <label for="token">API token</label>
+  <input id="token" type="password" autocomplete="current-password" required>
+  <p id="loginError" role="alert"></p>
+  <button class="primary">Open dashboard</button>
+  <p class="soft">This is the API_TOKEN you set for the server.</p>
+</form>
+<div id="shell" hidden>
+  <aside id="side">
+    <a class="brand" href="#games"><img src="/assets/icon.svg" alt="" width="26" height="26">Matchday</a>
+    <nav aria-label="Main">
+      <a href="#games">Games<span class="n" id="liveCount"></span></a>
+      <a href="#guide">Guide</a>
+      <a href="#channels">Channels</a>
+      <a href="#fixes">Fixes</a>
+      <a href="#server">Server<span class="n bad" id="problem"></span></a>
+    </nav>
+    <div id="recent"></div>
+  </aside>
+  <main>
+    <section id="top">
+      <div id="slot"><div id="stage"></div></div>
+      <aside id="rail" aria-label="Live now"></aside>
+    </section>
+    <div id="view" tabindex="-1"></div>
+  </main>
+</div>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status"></div>
+<script src="/assets/hls.js"></script>
+<script src="/assets/app.js" type="module"></script>
+</body>
+</html>
