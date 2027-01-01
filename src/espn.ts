@@ -30,9 +30,35 @@ export async function fetchLeague(league: string, now: number, base = 'https://s
   const l = LEAGUES[league];
   if (!l) throw new Error(`Unknown league ${league}`);
   if (!TEAM_SPORTS.has(l.path.split('/')[0]!)) return fetchSolo(league, now, base);
-  const range = `${ymd(now - 86_400_000)}-${ymd(now + 2 * 86_400_000)}`;
-  const text = await getText(`${base}/apis/site/v2/sports/${l.path}/scoreboard?dates=${range}&limit=500${l.query ?? ''}`, { timeoutMs: 20_000 });
-  return parseScoreboard(JSON.parse(text), league);
+  const url = `${base}/apis/site/v2/sports/${l.path}/scoreboard`;
+  const days = await eachDay([-1, 0, 1, 2], now, async (day, fresh) =>
+    parseScoreboard(await loadDay(`${url}?dates=${day}&limit=500${l.query ?? ''}`, fresh, now), league));
+  return [...new Map(days.flat().map((g) => [g.id, g])).values()];
+}
+
+/** ESPN refuses date ranges (HTTP 400), so each day is its own request. One failed day doesn't lose the others. */
+async function eachDay<T>(offsets: number[], now: number, load: (day: string, fresh: boolean) => Promise<T[]>): Promise<T[][]> {
+  const results = await Promise.allSettled(offsets.map((o) => load(ymd(now + o * DAY), o <= 0)));
+  const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!ok.length) throw (results[0] as PromiseRejectedResult).reason;
+  return ok;
+}
+
+const dayCache = new Map<string, { at: number; body: any }>();
+/** Yesterday and today are always fetched, for scores. Later days are reused for 25 minutes, and any day is reused if ESPN fails. */
+async function loadDay(url: string, fresh: boolean, now: number): Promise<any> {
+  const old = dayCache.get(url);
+  if (old && !fresh && now - old.at < 25 * 60_000) return old.body;
+  for (const [k, v] of dayCache) if (now - v.at > 2 * DAY) dayCache.delete(k);
+  try {
+    const body = JSON.parse(await getText(url, { timeoutMs: 20_000 }));
+    if (!Array.isArray(body?.events)) throw new Error('Unexpected scoreboard format');
+    dayCache.set(url, { at: now, body });
+    return body;
+  } catch (e) {
+    if (old && now - old.at < 6 * HOUR) return old.body;
+    throw e;
+  }
 }
 
 export function parseScoreboard(body: any, league: string): TeamGame[] {
@@ -79,20 +105,17 @@ function broadcastsOf(competitions: any[]): string[] {
   return [...out];
 }
 
-/** The default reply is ESPN's current event; the date range adds anything else this week. Either one is enough. */
+/** The default reply is ESPN's current event; single days add anything else coming up. Any one of them is enough. */
 async function fetchSolo(league: string, now: number, base: string): Promise<Game[]> {
   const l = LEAGUES[league]!;
-  const load = async (path: string) => {
+  const load = async (path: string): Promise<any[]> => {
     const url = `${base}/apis/site/v2/sports/${path}/scoreboard`;
-    const replies = await Promise.allSettled([url, `${url}?dates=${ymd(now - DAY)}-${ymd(now + 3 * DAY)}&limit=500`]
-      .map(async (u) => {
-        const body = JSON.parse(await getText(u, { timeoutMs: 30_000 }));
-        if (!Array.isArray(body?.events)) throw new Error('Unexpected scoreboard format');
-        return body.events as any[];
-      }));
-    const ok = replies.filter((r) => r.status === 'fulfilled');
-    if (!ok.length) throw (replies[0] as PromiseRejectedResult).reason;
-    return ok.flatMap((r) => r.value);
+    const current = loadDay(url, true, now).then((b) => b.events as any[]);
+    const days = eachDay([1, 3], now, async (day) => (await loadDay(`${url}?dates=${day}&limit=500`, false, now)).events as any[]);
+    const [c, d] = await Promise.allSettled([current, days]);
+    if (c.status === 'rejected' && d.status === 'rejected') throw c.reason;
+    // Current last: it has the newest scores when an event appears more than once.
+    return [...(d.status === 'fulfilled' ? d.value.flat() : []), ...(c.status === 'fulfilled' ? c.value : [])];
   };
   const events = (await Promise.all([l.path, ...(l.also ? [l.also] : [])].map(load))).flat();
   return parseSolo(events, league, now);
@@ -114,7 +137,7 @@ function mergeEvents(events: any[]): any[] {
   for (const e of events) {
     if (!e?.id || !e.name || Number.isNaN(Date.parse(e.date))) continue;
     const old = byId.get(String(e.id));
-    byId.set(String(e.id), old ? { ...old, groupings: [...(old.groupings ?? []), ...(e.groupings ?? [])] } : e);
+    byId.set(String(e.id), old ? { ...old, ...e, groupings: [...(old.groupings ?? []), ...(e.groupings ?? [])] } : e);
   }
   return [...byId.values()];
 }

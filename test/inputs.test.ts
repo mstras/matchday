@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { parseM3u } from '../src/m3u.ts';
 import { parseXmltv, xmltvTime } from '../src/xmltv.ts';
-import { parseScoreboard } from '../src/espn.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fetchLeague, parseScoreboard } from '../src/espn.ts';
 import { dateIn } from '../src/text.ts';
 import { loadConfig } from '../src/config.ts';
 import { NOW, H } from './helpers.ts';
@@ -52,4 +54,24 @@ test('settings are checked', () => {
   const ok = { API_TOKEN: 'x'.repeat(16), M3U_URLS: 'http://a, http://b' };
   assert.equal(loadConfig(ok).m3uUrls.length, 2);
   for (const bad of [{ API_TOKEN: 'short' }, { M3U_URLS: '' }, { LEAGUES: 'nlf' }, { MAX_STREAMS: 'two' }, { XTREAM_URL: 'http://a' }]) assert.throws(() => loadConfig({ ...ok, ...bad }));
+});
+
+test('games are requested one day at a time, and later days are not fetched again every poll', async () => {
+  const seen: string[] = []; let down = false;
+  const t = (homeAway: string, id: string) => ({ homeAway, team: { id, displayName: id } });
+  const srv = createServer((q, r) => {
+    const d = new URL(q.url!, 'http://x').searchParams.get('dates')!;
+    seen.push(d);
+    if (!/^\d{8}$/.test(d)) { r.writeHead(400).end(); return; } // what ESPN does with a range
+    if (down && d === '20261231') { r.writeHead(500).end(); return; }
+    r.end(JSON.stringify({ events: [{ id: d, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T20:00Z`, competitions: [{ competitors: [t('home', 'H'), t('away', 'A')] }] }] }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  assert.equal((await fetchLeague('nfl', NOW, base)).length, 4);
+  assert.deepEqual(seen.splice(0).sort(), ['20261230', '20261231', '20270101', '20270102']);
+  down = true;
+  assert.equal((await fetchLeague('nfl', NOW + 30_000, base)).length, 4, 'a failed day keeps its last good copy');
+  assert.deepEqual(seen.sort(), ['20261230', '20261231']);
+  srv.close();
 });
