@@ -127,3 +127,12 @@ test('fast channel surfing ends on the last channel', async () => {
   assert.deepEqual(player.active, [{ channelId: idOf('Mystery'), viewers: 1 }]);
   assert.equal(peak, 1);
 });
+test('a new channel waits for a stream the idle timer is still closing', async () => {
+  for (let i = 0; i < 3; i++) {
+    await call('POST', '/api/play', { channelId: idOf('Mystery'), clientId: 'tv' });
+    while (player.active.length) await new Promise((r) => setTimeout(r, 5)); // idle timer has just let go
+    assert.equal((await call('POST', '/api/play', { channelId: idOf('HEVC'), clientId: 'phone' })).statusCode, 200);
+    await call('DELETE', '/api/play/phone');
+  }
+  assert.equal(peak, 1);
+});

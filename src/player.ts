@@ -19,6 +19,7 @@ const APPLE_AUDIO = new Set(['aac', 'ac3', 'eac3']);
 /** Repackages a channel as HLS without re-encoding video. One provider connection per channel, shared by viewers. */
 export class Player {
   private sessions = new Map<string, Session>();
+  private closing = new Set<Promise<void>>();
   private codecs = new Map<string, Codecs>();
   private lock: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout;
@@ -46,6 +47,7 @@ export class Player {
           if (!idle) throw new PlayError(409, `All ${this.opts.maxStreams} provider connection(s) are in use on another screen`);
           await this.stop(idle);
         }
+        await Promise.all(this.closing); // includes streams being closed by the idle timer
         s = this.open(channel);
       }
       s.viewers.add(clientId); s.lastUsed = Date.now();
@@ -143,15 +145,13 @@ export class Player {
     return proc;
   }
 
-  private async stop(s: Session) {
+  /** Nothing needs saving, so the process is killed outright: that frees the provider connection at once. */
+  private stop(s: Session): Promise<void> {
     this.sessions.delete(s.id);
     s.stopped = true;
-    if (s.proc && s.proc.exitCode === null && s.proc.signalCode === null) {
-      s.proc.kill('SIGTERM');
-      const force = setTimeout(() => s.proc?.kill('SIGKILL'), 2_000);
-      await s.finished;
-      clearTimeout(force);
-    }
-    rmSync(s.dir, { recursive: true, force: true });
+    if (s.proc && s.proc.exitCode === null && s.proc.signalCode === null) s.proc.kill('SIGKILL');
+    const done = s.finished.then(() => { rmSync(s.dir, { recursive: true, force: true }); }).finally(() => this.closing.delete(done));
+    this.closing.add(done);
+    return done;
   }
 }

@@ -32,7 +32,7 @@ export async function fetchLeague(league: string, now: number, base = 'https://s
   if (!TEAM_SPORTS.has(l.path.split('/')[0]!)) return fetchSolo(league, now, base);
   const url = `${base}/apis/site/v2/sports/${l.path}/scoreboard`;
   const days = await eachDay([-1, 0, 1, 2], now, async (day, fresh) =>
-    parseScoreboard(await loadDay(`${url}?dates=${day}&limit=500${l.query ?? ''}`, fresh, now), league));
+    loadDay(`${url}?dates=${day}&limit=500${l.query ?? ''}`, fresh, now, (body) => parseScoreboard(body, league)));
   return [...new Map(days.flat().map((g) => [g.id, g])).values()];
 }
 
@@ -44,19 +44,20 @@ async function eachDay<T>(offsets: number[], now: number, load: (day: string, fr
   return ok;
 }
 
-const dayCache = new Map<string, { at: number; body: any }>();
+const dayCache = new Map<string, { at: number; value: unknown }>();
 /** Yesterday and today are always fetched, for scores. Later days are reused for 25 minutes, and any day is reused if ESPN fails. */
-async function loadDay(url: string, fresh: boolean, now: number): Promise<any> {
+async function loadDay<T>(url: string, fresh: boolean, now: number, read: (body: any) => T): Promise<T> {
   const old = dayCache.get(url);
-  if (old && !fresh && now - old.at < 25 * 60_000) return old.body;
+  if (old && !fresh && now - old.at < 25 * 60_000) return old.value as T;
   for (const [k, v] of dayCache) if (now - v.at > 2 * DAY) dayCache.delete(k);
   try {
     const body = JSON.parse(await getText(url, { timeoutMs: 20_000 }));
     if (!Array.isArray(body?.events)) throw new Error('Unexpected scoreboard format');
-    dayCache.set(url, { at: now, body });
-    return body;
+    const value = read(body); // replies run to megabytes, so only what's needed is kept
+    dayCache.set(url, { at: now, value });
+    return value;
   } catch (e) {
-    if (old && now - old.at < 6 * HOUR) return old.body;
+    if (old && now - old.at < 6 * HOUR) return old.value as T;
     throw e;
   }
 }
@@ -110,8 +111,8 @@ async function fetchSolo(league: string, now: number, base: string): Promise<Gam
   const l = LEAGUES[league]!;
   const load = async (path: string): Promise<any[]> => {
     const url = `${base}/apis/site/v2/sports/${path}/scoreboard`;
-    const current = loadDay(url, true, now).then((b) => b.events as any[]);
-    const days = eachDay([1, 3], now, async (day) => (await loadDay(`${url}?dates=${day}&limit=500`, false, now)).events as any[]);
+    const current = loadDay(url, true, now, (b) => b.events as any[]);
+    const days = eachDay([1, 3], now, async (day) => loadDay(`${url}?dates=${day}&limit=500`, false, now, (b) => b.events as any[]));
     const [c, d] = await Promise.allSettled([current, days]);
     if (c.status === 'rejected' && d.status === 'rejected') throw c.reason;
     // Current last: it has the newest scores when an event appears more than once.
