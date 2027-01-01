@@ -8,6 +8,7 @@ import { PlayError, type Player } from './player.ts';
 import { LEAGUES } from './espn.ts';
 import { NETWORKS, networkById } from './networks.ts';
 import { normalize } from './text.ts';
+import { missedChannels } from './missed.ts';
 
 const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const digest = (s: string) => createHash('sha256').update(s).digest();
@@ -91,6 +92,7 @@ export function buildApp(d: { token: string; library: Library; store: Store; pla
       return { id: c.id, name: c.name, group: c.group, logo: c.logo, quality: c.quality, now: show(onNow ? current : undefined), next: show(onNow ? next : current) };
     }) };
   });
+  app.get('/api/missed', () => missedChannels(library.channels, library.matches, Date.now()));
   app.get('/api/groups', () => ({ groups: [...new Set(library.channels.map((c) => c.group).filter(Boolean))] }));
 
   app.post<{ Body: { channelId: string; clientId: string } }>('/api/play', body({ channelId: text, clientId: text }), async (req, reply) => {

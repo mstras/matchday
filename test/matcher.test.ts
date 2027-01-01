@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchAll } from '../src/matcher.ts';
 import { channelNetwork } from '../src/networks.ts';
+import { missedChannels } from '../src/missed.ts';
 import type { Channel, Correction, Game, Programme } from '../src/types.ts';
 import { ch, game, prog, H, NOW, KC, LV } from './helpers.ts';
 
@@ -96,4 +97,12 @@ test('best quality first, and large playlists stay quick', () => {
   assert.equal(m.get(nfl.id)![0]!.channelId, 'Raiders vs Chiefs 4K');
   assert.ok(ms < 5000, `${ms} ms`);
   console.log(`30,000 channels x 201 games: ${Math.round(ms)} ms`);
+});
+
+test('missed list holds only unmatched channels named like a current game', () => {
+  const c = ['NFL 01: Raiders vs Chiefs', 'AHL 01: Bears vs Hounds', 'AHL 02: Wolves @ Moose 31 Dec', 'AHL 03: Old vs Older 12/01', 'US: ESPN', 'Movies at Home'].map((n) => ch(n));
+  const m = matchAll({ games: [nfl], channels: c, now: NOW, programmesFor: () => [] });
+  const r = missedChannels(c, m, NOW);
+  assert.deepEqual(r.groups.find((g) => g.style === 'ahl #')!.examples, ['AHL 01: Bears vs Hounds', 'AHL 02: Wolves @ Moose 31 Dec']);
+  assert.ok(!JSON.stringify(r).includes('Raiders') && !JSON.stringify(r).includes('http'));
 });

@@ -10,6 +10,7 @@ Base URL is the user's server. Send `Authorization: Bearer <API_TOKEN>` on every
 | `GET /api/games?hours=24&league=nfl` | `{generatedAt, games:[Game]}` |
 | `GET /api/games/:id` | `Game` |
 | `GET /api/channels?q=&group=&offset=0&limit=100` | `{total, channels:[{id, name, group, logo, quality, now, next}]}`; `now`/`next` are `{title, subtitle, start, stop}` or null |
+| `GET /api/missed` | `{total, groups:[{style, count, examples}]}`: channels named like a game that matched nothing. For tuning, not for the apps. |
 | `GET /api/groups` | `{groups:[string]}` |
 | `POST /api/play` `{channelId, clientId}` | `{hlsPath}` |
 | `DELETE /api/play/:clientId` | 204 |
